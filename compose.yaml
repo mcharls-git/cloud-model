@@ -1,0 +1,83 @@
+# GPU model server: vLLM serving one Hugging Face model through an
+# OpenAI-compatible API, with Caddy in front for HTTPS and an IP allow list.
+#
+# vLLM is reachable only on the compose network; Caddy is the only thing
+# published, so the IP allow list guards every endpoint and the API key also
+# guards /v1. vLLM leaves /health, /metrics and /version open without a key.
+#
+# Limits:
+# - One model per vLLM process. Switching models means editing MODEL in .env
+#   and running `docker compose up -d` again, which reloads the weights.
+# - The Hugging Face cache lives on the VM, so a fresh VM downloads the model
+#   again (about 16 GB for Qwen3 8B at BF16).
+# - Thinking is off by default for every request through the chat template
+#   kwargs; a client can still turn it on per request with
+#   chat_template_kwargs.enable_thinking.
+# - Tool calls use the hermes parser, which matches the Qwen3 chat template.
+#   Other model families may need a different --tool-call-parser.
+
+services:
+  vllm:
+    # Pinned so a rebuild next week behaves like today; bump deliberately.
+    image: vllm/vllm-openai:v0.34.0
+    restart: unless-stopped
+    # vLLM's workers share tensors through /dev/shm; Docker's 64 MB default is too small.
+    ipc: host
+    deploy:
+      resources:
+        reservations:
+          devices:
+            - driver: nvidia
+              count: all
+              capabilities: [gpu]
+    environment:
+      VLLM_API_KEY: ${VLLM_API_KEY:?set VLLM_API_KEY in .env}
+    command:
+      - ${MODEL:?set MODEL in .env}
+      - --max-model-len
+      - "${MAX_MODEL_LEN:-32768}"
+      - --reasoning-parser
+      - qwen3
+      - --enable-auto-tool-choice
+      - --tool-call-parser
+      - hermes
+      - --default-chat-template-kwargs
+      - '{"enable_thinking": false}'
+    volumes:
+      - hf_cache:/root/.cache/huggingface
+    # Not published: only Caddy reaches it, over the compose network.
+    expose:
+      - "8000"
+    healthcheck:
+      # /health needs no API key; python is in the image, curl may not be.
+      test: ["CMD", "python3", "-c", "import urllib.request; urllib.request.urlopen('http://localhost:8000/health')"]
+      interval: 15s
+      timeout: 5s
+      retries: 3
+      # The first start downloads and loads the model, which can take many minutes.
+      start_period: 40m
+
+  caddy:
+    image: caddy:2.11.9-alpine
+    restart: unless-stopped
+    # Caddy starts at once so it can get its certificate while the model loads;
+    # until vLLM is ready it answers 502.
+    depends_on:
+      - vllm
+    # Only 443: the certificate comes through the TLS-ALPN challenge, so port 80
+    # is neither published nor opened in the cloud firewall.
+    ports:
+      - "443:443"
+    environment:
+      SITE_NAME: ${SITE_NAME:?set SITE_NAME in .env}
+      ALLOWED_IPS: ${ALLOWED_IPS:?set ALLOWED_IPS in .env}
+    volumes:
+      - ./Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy_data:/data
+
+volumes:
+  hf_cache:
+  # A fixed name so setup.sh and teardown.sh can restore and save the
+  # certificate without knowing the compose project name.
+  caddy_data:
+    name: caddy_data

@@ -1,0 +1,22 @@
+# HTTPS front door for vLLM.
+#
+# This allow list guards every path; vLLM's API key is a second lock on /v1 only. Caddy gets and renews
+# the Let's Encrypt certificate itself; with port 80 closed in the cloud
+# firewall it uses the TLS-ALPN challenge on 443.
+#
+# Limits:
+# - remote_ip trusts the TCP source address. That is the real client only
+#   because Docker's published ports keep the source address for outside
+#   IPv4 traffic; put a proxy or load balancer in front and this check breaks.
+# - SITE_NAME and ALLOWED_IPS are read when Caddy starts; after editing .env,
+#   run `docker compose up -d` to recreate the container.
+
+{$SITE_NAME} {
+	@denied not remote_ip {$ALLOWED_IPS}
+	respond @denied "forbidden" 403
+
+	reverse_proxy vllm:8000 {
+		# Pass each streamed token through at once instead of buffering the reply.
+		flush_interval -1
+	}
+}

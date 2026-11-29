@@ -21,8 +21,8 @@ The first target is `Qwen/Qwen3-8B` on a Vultr L40S. A $200 Vultr credit covers 
   - **Qwen3's reasoning parser**, so that any thinking, if a request turns it on, is split out of the reply text.
 - **Caddy** is in front for HTTPS, at `llm.gpu.devicefly.com` on port 443. It gets its Let's Encrypt certificate on its own.
 - **Two locks:**
-  - an IP allow list in Caddy: the server that will call the model, plus your home IP;
-  - vLLM's API key.
+  - an IP allow list in Caddy, which guards every path: the server that will call the model, plus your home IP;
+  - vLLM's API key, which guards `/v1`. vLLM leaves `/health`, `/metrics` and `/version` open, so the allow list is their only lock.
 - **A Vultr reserved IP and firewall group** outlive each VM, so the DNS record and the firewall rules don't change between sessions.
 - **The VM runs only during a test session** and is destroyed after it, because Vultr bills a stopped VM.
 
@@ -35,10 +35,10 @@ The first target is `Qwen/Qwen3-8B` on a Vultr L40S. A $200 Vultr credit covers 
 ## Files
 | File | Where it runs | What it does |
 |---|---|---|
-| `compose.yaml` | VM | Two services. `vllm` is pinned to `v0.34.0`, uses the GPU, is reachable only on the compose network, keeps a Hugging Face cache volume and has a health check. `caddy` is published on 443/80. |
+| `compose.yaml` | VM | Two services. `vllm` is pinned to `v0.34.0`, uses the GPU, is reachable only on the compose network, keeps a Hugging Face cache volume and has a health check. `caddy` is published on 443 only. |
 | `Caddyfile` | VM | Serves `SITE_NAME`, answers 403 to addresses outside `ALLOWED_IPS`, and proxies to `vllm:8000` with streaming unbuffered (`flush_interval -1`). |
 | `.env.example` | VM | The settings: `SITE_NAME`, `MODEL`, `MAX_MODEL_LEN`, `ALLOWED_IPS`, `VLLM_API_KEY`. It is copied to `.env`, which is gitignored. |
-| `setup.sh` | VM | Checks the GPU and Docker. Makes `.env` (generating the key and asking for the allowed IPs) or restores a saved one, and restores the saved certificate. Runs `docker compose up -d`, waits for the model with a progress line, and prints the URL and key. |
+| `setup.sh` | VM | Checks the GPU and Docker. Makes `.env` (asking for the site name and the allowed IPs, checking both, and generating the key) or restores a saved one, and restores the saved certificate. Runs `docker compose up -d`, waits for the model with a progress line (stopping early if vLLM crashes or Caddy isn't running), and prints the URL and key. |
 | `teardown.sh` | Laptop | Copies `.env` and the certificate volume from the VM to `~/cloud-model-saved/`. |
 | `.gitignore` | | Keeps `.env` and saved state out of git. |
 

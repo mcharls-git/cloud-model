@@ -87,7 +87,11 @@ ssh -t root@llm.gpu.devicefly.com cloud-model/setup.sh
 ```
 What happens:
 1. It checks the GPU and Docker.
-2. **First session only:** it creates `.env`, generates an API key, and asks for the **allowed IPs**. Enter the calling server's IP and your home IP, separated by a space.
+2. **First session only:** it creates `.env` and asks two questions:
+   - the **public name**: press Enter to accept `llm.gpu.devicefly.com`;
+   - the **allowed IPs**: the calling server's IP and your home IP, separated by a space (not a comma).
+
+   Then it generates an API key.
 3. It pulls the vLLM image (several GB) and the Caddy image, and starts both.
 4. It prints a progress line every 15 seconds while vLLM downloads the model (about 16 GB) and loads it on the GPU. The first time, this takes 5–15 minutes.
 5. It ends with **Ready**, the URL, the model name and the **API key**. Keep the key for the tests.

@@ -1,0 +1,8 @@
+# Secrets and per-session state never go into this public repo.
+.env
+saved/
+*.tgz
+*.tar
+
+# Local session memory for the coding assistant; private.
+.memsearch/

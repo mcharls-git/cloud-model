@@ -3,6 +3,3 @@
 saved/
 *.tgz
 *.tar
-
-# Local session memory for the coding assistant; private.
-.memsearch/
